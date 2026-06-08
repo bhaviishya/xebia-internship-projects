@@ -1,0 +1,62 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper check: Is user an admin?
+    function isAdmin() {
+      return request.auth != null && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Helper check: Is user a manager?
+    function isManager() {
+      return request.auth != null && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'manager';
+    }
+
+    // 1. Users Collection
+    match /users/{userId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.auth.uid == userId;
+      allow update: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    // 2. Projects Collection
+    match /projects/{projectId} {
+      allow read: if request.auth != null;
+      allow create: if isAdmin();
+      // Allow managers of the project or admins to update
+      allow update: if isAdmin() || (isManager() && resource.data.manager_id == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    // 3. Attendance Collection
+    match /attendance/{attendanceId} {
+      allow read: if request.auth != null && (
+        resource.data.employee_id == request.auth.uid || 
+        isManager() || 
+        isAdmin()
+      );
+      // Employees can check in/out
+      allow create, update: if request.auth != null && (
+        request.resource.data.employee_id == request.auth.uid || 
+        isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+
+    // 4. Reviews Collection
+    match /reviews/{reviewId} {
+      // Employees can read their own reviews; managers and admins can read all
+      allow read: if request.auth != null && (
+        resource.data.employee_id == request.auth.uid || 
+        isManager() || 
+        isAdmin()
+      );
+      // Managers can write evaluations; admins can manage
+      allow create: if request.auth != null && (isManager() || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+  }
+}
